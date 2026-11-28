@@ -499,6 +499,7 @@ export default function Home() {
   const [refreshKey,setRefreshKey] = useState(0);
   const [footballGames,setFootballGames] = useState<FootballGame[]>([]);
   const [footballGamesLoading,setFootballGamesLoading] = useState(false);
+  const [footballGamesLoadFailed,setFootballGamesLoadFailed] = useState(false);
   const [nbaGames,setNbaGames] = useState<NbaGame[]>([]);
   const [nbaGamesLoading,setNbaGamesLoading] = useState(false);
   const [nbaGameLines,setNbaGameLines] = useState<Record<string,string>>({});
@@ -731,6 +732,7 @@ export default function Home() {
     void Promise.resolve().then(async () => {
       if (cancelled) return;
       setFootballGamesLoading(true);
+      setFootballGamesLoadFailed(false);
       try {
         const response = await fetch("/api/models/football/games", {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -741,12 +743,14 @@ export default function Home() {
         if (!response.ok) {
           setError(getApiError(result) ?? "Could not load upcoming Football games.");
           setFootballGames([]);
+          setFootballGamesLoadFailed(true);
           return;
         }
         if (!isRecord(result) || !Array.isArray(result.fixtures) ||
             !result.fixtures.every(isFootballGame)) {
           setError("The Football model returned invalid fixture data.");
           setFootballGames([]);
+          setFootballGamesLoadFailed(true);
           return;
         }
         setFootballGames(result.fixtures);
@@ -755,6 +759,7 @@ export default function Home() {
         if (!cancelled) {
           setError("Could not connect to the Football model API.");
           setFootballGames([]);
+          setFootballGamesLoadFailed(true);
         }
       } finally {
         if (!cancelled) setFootballGamesLoading(false);
@@ -949,7 +954,7 @@ export default function Home() {
             outcome = {
               gameId: game.id,
               line: gameLine,
-              error: `The NBA service returned a non-JSON response (HTTP ${response.status}). Check that FORMLY_NBA_API_URL points to the FastAPI service, not the Streamlit app.`,
+              error: `The NBA prediction request returned a non-JSON response (HTTP ${response.status}). Check the website service and NBA API deployment logs.`,
             };
             outcomes.push(outcome);
             setNbaGameOutcomes([...outcomes]);
@@ -1271,11 +1276,13 @@ export default function Home() {
                   </form>
                 ) : (
                   <div className="football-games-form">
-                    <p className="nba-schedule-caption">Upcoming games and model predictions in the next 24 hours (UK time)</p>
+                    <p className="nba-schedule-caption">Live games and upcoming games in the next 24 hours (UK time)</p>
                     {footballGamesLoading ? (
                       <p className="nba-games-empty">Loading Football games…</p>
                     ) : footballGames.length === 0 ? (
-                      <p className="nba-games-empty">No Football games are scheduled in the next 24 hours.</p>
+                      footballGamesLoadFailed ? null : (
+                        <p className="nba-games-empty">No live or upcoming Football games were found.</p>
+                      )
                     ) : (
                       <div className="nba-games-list">
                         {footballGames.map(game => (

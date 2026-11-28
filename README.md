@@ -14,7 +14,7 @@ The site stores accounts, subscriptions, and generated prediction results in Mon
 
 NBA access is ₦10,000 for 30 days; Football access is ₦50,000 for 30 days. This implementation does not send account-confirmation emails.
 
-Football subscribers see fixtures and predictions from the Football model's next-24-hour schedule. The website requests this schedule from the Football API's `/api/fixtures` endpoint. NBA subscribers see games in the model's next-24-hour schedule, enter a bookmaker total for each matchup, and can request predictions for all displayed games.
+Football subscribers see in-progress matches whose kickoff was within the last three hours and scheduled fixtures in the next 24 hours, with predictions from the Football model. The website requests this schedule from the Football API's `/api/fixtures` endpoint. NBA subscribers see games in the model's next-24-hour schedule, enter a bookmaker total for each matchup, and can request predictions for all displayed games.
 
 Sign-up collects full name, phone, country, region, city, and street address; gender and date of birth are optional. The Predictions tab shows saved NBA and Football predictions from the past seven days, after which records are automatically deleted.
 

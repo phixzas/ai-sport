@@ -70,6 +70,20 @@ export async function forwardModelRequest(
       },
     );
     const responseBody = await response.text();
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.ok && !contentType.toLowerCase().includes("json")) {
+      console.error(`${sport} model API returned a non-JSON error response`, {
+        status: response.status,
+        contentType,
+      });
+      return NextResponse.json(
+        {
+          error: `${sport} model API returned HTTP ${response.status} with a non-JSON response. Check the service status and deployment logs.`,
+        },
+        { status: response.status },
+      );
+    }
+
     if ((endpoint === "predict" || endpoint === "games") && response.ok) {
       let input: unknown;
       let result: unknown;
