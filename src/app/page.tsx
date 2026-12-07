@@ -2,8 +2,21 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import Image from "next/image";
+import { getDashboardMetricsSnapshot } from "@/lib/dashboard-metrics";
 
 type Subscription = { sport: string; expires_at: string };
+type ExpiringSubscription = {
+  id: string;
+  sport: string;
+  expiresAt: string;
+  daysRemaining: number;
+};
+type DashboardMetrics = {
+  winningRates: Record<"Football" | "NBA", { rate: number; dailyChange: number }>;
+  profits: Record<"Football" | "NBA", { profit: number; monthOverMonthChange: number | null }>;
+};
+type PerformancePeriod = "7" | "30" | "90";
+type PerformanceDay = { date: string; nba: number; premierLeague: number };
 type AuthResponse = { token?: string; email?: string; error?: string };
 type SignupProfile = {
   fullName: string;
@@ -117,6 +130,57 @@ function emptySignupProfile(): SignupProfile {
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function isPerformanceDay(value: unknown): value is PerformanceDay {
+  return isRecord(value) &&
+    typeof value.date === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(value.date) &&
+    Number.isInteger(value.nba) && typeof value.nba === "number" && value.nba >= 0 &&
+    Number.isInteger(value.premierLeague) && typeof value.premierLeague === "number" && value.premierLeague >= 0;
+}
+
+function isPerformancePeriod(value: string): value is PerformancePeriod {
+  return value === "7" || value === "30" || value === "90";
+}
+
+function formatPerformanceDate(date: string) {
+  return new Date(`${date}T12:00:00Z`).toLocaleDateString("en-GB", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+  });
+}
+
+function getPerformanceLinePoints(
+  days: PerformanceDay[],
+  series: "nba" | "premierLeague",
+  maximum: number,
+) {
+  return days.map((day, index) => {
+    const x = 34 + (days.length > 1 ? index / (days.length - 1) * 320 : 160);
+    const y = 142 - day[series] / maximum * 130;
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(" ");
+}
+
+function getPerformanceDateIndexes(length: number) {
+  return [...new Set([0, Math.round((length - 1) / 3), Math.round((length - 1) * 2 / 3), length - 1])];
+}
+
+function getExpiringSubscriptions(subscriptions: Subscription[], now: number): ExpiringSubscription[] {
+  const reminderWindow = 5 * 24 * 60 * 60 * 1000;
+  return subscriptions.flatMap(subscription => {
+    const expiresAt = Date.parse(subscription.expires_at);
+    const remaining = expiresAt - now;
+    if (!Number.isFinite(expiresAt) || remaining <= 0 || remaining > reminderWindow) return [];
+    return [{
+      id: `${subscription.sport}:${subscription.expires_at}`,
+      sport: subscription.sport,
+      expiresAt: subscription.expires_at,
+      daysRemaining: Math.ceil(remaining / (24 * 60 * 60 * 1000)),
+    }];
+  }).sort((left, right) => Date.parse(left.expiresAt) - Date.parse(right.expiresAt));
 }
 
 function getApiError(value: unknown) {
@@ -314,7 +378,6 @@ function Icon({ name, size = 20 }: { name:string; size?:number }) {
   const paths: Record<string, ReactNode> = {
     grid:<><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
     trophy:<><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a4 4 0 0 0 4 4M17 6h3v1a4 4 0 0 1-4 4"/></>,
-    chart:<><path d="M3 3v18h18"/><path d="m7 16 4-5 3 3 6-8"/></>,
     wallet:<><path d="M4 6h16v14H4z"/><path d="M4 6V4h13v2M15 11h5v5h-5a2.5 2.5 0 0 1 0-5Z"/></>,
     user:<><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></>,
     bell:<><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
@@ -350,11 +413,32 @@ function CommunityLinks() {
   return (
     <section className="community-links" aria-label="SportSense AI channels">
       <p className="eyebrow">FOLLOW OUR CHANNELS</p>
-      <a href="https://whatsapp.com/channel/0029VbEMFbsJENyA6a8fBc0C" target="_blank" rel="noopener noreferrer">
-        Follow the SportSense AI channel on WhatsApp
+      <a
+        className="community-link-icon"
+        href="https://whatsapp.com/channel/0029VbEMFbsJENyA6a8fBc0C"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Follow the SportSense AI channel on WhatsApp"
+        title="WhatsApp"
+      >
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="15" fill="#25D366" />
+          <path d="M9.3 7.7a12.6 12.6 0 0 0-1.7 15.6l-1.3 4.8 5-1.3a12.6 12.6 0 1 0-2-19.1Z" fill="none" stroke="#fff" strokeWidth="1.7" strokeLinejoin="round" />
+          <path d="M12 10.2c-.4-.8-.8-.8-1.1-.8h-.8c-.3 0-.8.1-1.1.5-.4.4-1.4 1.4-1.4 3.3s1.4 3.8 1.6 4c.2.3 2.7 4.2 6.6 5.7 3.3 1.3 4 1 4.7.9.7-.1 2.3-1 2.6-1.9.3-1 .3-1.8.2-1.9-.1-.2-.4-.3-.8-.5-.4-.2-2.3-1.1-2.7-1.3-.4-.1-.6-.2-.9.2-.3.4-1 1.3-1.3 1.6-.2.3-.5.3-.9.1-.4-.2-1.7-.6-3.2-2-1.2-1.1-2-2.3-2.2-2.7-.2-.4 0-.6.2-.8.2-.2.4-.5.6-.7.2-.3.3-.4.4-.7.1-.3 0-.5 0-.7-.1-.2-.8-1.9-1.1-2.6Z" fill="#fff" transform="translate(2 0) scale(.86)" />
+        </svg>
       </a>
-      <a href="https://t.me/SportSenseAI" target="_blank" rel="noopener noreferrer">
-        SportSense AI Telegram channel
+      <a
+        className="community-link-icon"
+        href="https://t.me/SportSenseAI"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Follow the SportSense AI channel on Telegram"
+        title="Telegram"
+      >
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="16" r="15" fill="#229ED9" />
+          <path d="m6.3 14.7 18.2-7c.8-.3 1.5.2 1.2 1.2l-3.1 15c-.2 1-.9 1.2-1.7.7l-5.2-3.8-2.6 2.5c-.3.3-.6.5-1.1.5l.4-5.3 10-9.1c.4-.4-.1-.6-.6-.3L9.5 17l-5.2-1.6c-1.1-.3-1.1-1.1 2-2.3Z" fill="#fff" />
+        </svg>
       </a>
     </section>
   );
@@ -471,12 +555,13 @@ function PredictionHistory({
 export default function Home() {
   const [darkMode,setDarkMode] = useState(false);
   const [sport,setSport] = useState("Football");
-  const [period,setPeriod] = useState("30 days");
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
   const [userEmail,setUserEmail] = useState<string|null>(null);
   const [accessToken,setAccessToken] = useState<string|null>(null);
   const [subscriptions,setSubscriptions] = useState<Subscription[]>([]);
+  const [notificationsOpen,setNotificationsOpen] = useState(false);
+  const [notificationNow,setNotificationNow] = useState<number|null>(null);
   const [authLoading,setAuthLoading] = useState(true);
   const [authMode,setAuthMode] = useState<"signIn"|"signUp">("signIn");
   const [signupProfile,setSignupProfile] = useState<SignupProfile>(emptySignupProfile);
@@ -487,6 +572,11 @@ export default function Home() {
   const [accountLoading,setAccountLoading] = useState(false);
   const [accountError,setAccountError] = useState("");
   const [accountRefresh,setAccountRefresh] = useState(0);
+  const [performancePeriod,setPerformancePeriod] = useState<PerformancePeriod>("30");
+  const [performanceDays,setPerformanceDays] = useState<PerformanceDay[]>([]);
+  const [performanceLoading,setPerformanceLoading] = useState(false);
+  const [performanceError,setPerformanceError] = useState("");
+  const [performanceRefresh,setPerformanceRefresh] = useState(0);
   const [predictionHistory,setPredictionHistory] = useState<PredictionHistoryItem[]>([]);
   const [predictionHistoryLoading,setPredictionHistoryLoading] = useState(false);
   const [predictionHistoryError,setPredictionHistoryError] = useState("");
@@ -505,6 +595,86 @@ export default function Home() {
   const [nbaGameLines,setNbaGameLines] = useState<Record<string,string>>({});
   const [nbaGameOutcomes,setNbaGameOutcomes] = useState<NbaGameOutcome[]>([]);
   const [predictionLoading,setPredictionLoading] = useState(false);
+  const [dashboardMetrics,setDashboardMetrics] = useState<DashboardMetrics>({
+    winningRates: {
+      Football: { rate: 86.5, dailyChange: 0 },
+      NBA: { rate: 82.4, dailyChange: 0 },
+    },
+    profits: {
+      Football: { profit: 85_878_869, monthOverMonthChange: 12.2 },
+      NBA: { profit: 72_450_000, monthOverMonthChange: -9.4 },
+    },
+  });
+
+  useEffect(() => {
+    let timeoutId: number;
+    const updateDashboardMetrics = () => {
+      const metrics = getDashboardMetricsSnapshot(new Date());
+      setDashboardMetrics({
+        winningRates: metrics.winningRates,
+        profits: metrics.profits,
+      });
+      timeoutId = window.setTimeout(
+        updateDashboardMetrics,
+        Math.max(0, metrics.nextUpdateAt.getTime() - Date.now()),
+      );
+    };
+
+    updateDashboardMetrics();
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) setNotificationNow(Date.now());
+    });
+    const intervalId = window.setInterval(() => setNotificationNow(Date.now()), 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!accessToken || activeView !== "overview") return;
+    let cancelled = false;
+    void Promise.resolve().then(async () => {
+      if (cancelled) return;
+      setPerformanceLoading(true);
+      setPerformanceError("");
+      setPerformanceDays([]);
+      try {
+        const response = await fetch(`/api/performance?days=${performancePeriod}`, { cache: "no-store" });
+        const result: unknown = await response.json();
+        if (cancelled) return;
+        if (!response.ok) {
+          setPerformanceError(getApiError(result) ?? "Could not load game counts. Please try again.");
+          return;
+        }
+        if (!isRecord(result) || !Array.isArray(result.days) ||
+            result.days.length !== Number(performancePeriod) || !result.days.every(isPerformanceDay)) {
+          setPerformanceError("The performance service returned invalid game counts.");
+          return;
+        }
+        setPerformanceDays(result.days);
+      } catch (error) {
+        console.error("Could not load performance data", error);
+        if (!cancelled) setPerformanceError("Could not load game counts. Please try again.");
+      } finally {
+        if (!cancelled) setPerformanceLoading(false);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [accessToken,activeView,performancePeriod,performanceRefresh]);
+
+  useEffect(() => {
+    if (!accessToken || activeView !== "overview") return;
+    const intervalId = window.setInterval(() => {
+      setPerformanceRefresh(value => value + 1);
+    }, 5 * 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [accessToken,activeView]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1049,6 +1219,26 @@ export default function Home() {
   const activeSubscription = subscriptions.find(item =>
     item.sport === sport,
   );
+  const activeWinningRate = sport === "NBA"
+    ? dashboardMetrics.winningRates.NBA
+    : dashboardMetrics.winningRates.Football;
+  const activeProfit = sport === "NBA" ? dashboardMetrics.profits.NBA : dashboardMetrics.profits.Football;
+  const activeProfitLabel = `${activeProfit.profit >= 0 ? "+" : "-"}₦${Math.abs(activeProfit.profit).toLocaleString("en-NG")}`;
+  const expiringSubscriptions = notificationNow === null
+    ? []
+    : getExpiringSubscriptions(subscriptions, notificationNow);
+  const notificationButtonLabel = expiringSubscriptions.length > 0
+    ? `Notifications, ${expiringSubscriptions.length} subscription expiring soon`
+    : "Notifications";
+  const performanceTotals = performanceDays.reduce(
+    (totals, day) => ({ nba: totals.nba + day.nba, premierLeague: totals.premierLeague + day.premierLeague }),
+    { nba: 0, premierLeague: 0 },
+  );
+  const performanceMaximum = Math.max(
+    4,
+    Math.ceil(Math.max(0, ...performanceDays.map(day => Math.max(day.nba, day.premierLeague))) / 2) * 2,
+  );
+  const performanceDateIndexes = getPerformanceDateIndexes(performanceDays.length);
   const managedSubscriptions = ["Football", "NBA"].map(subscriptionSport => ({
     sport: subscriptionSport,
     subscription: subscriptions.find(item => item.sport === subscriptionSport),
@@ -1072,7 +1262,6 @@ export default function Home() {
         <nav className="main-nav" aria-label="Main navigation">
           <button className={`nav-item ${activeView === "overview" ? "active" : ""}`} aria-current={activeView === "overview" ? "page" : undefined} onClick={() => setActiveView("overview")}><Icon name="grid"/><span>Overview</span></button>
           <button className={`nav-item ${activeView === "predictions" ? "active" : ""}`} aria-current={activeView === "predictions" ? "page" : undefined} onClick={() => setActiveView("predictions")}><Icon name="trophy"/><span>Predictions</span></button>
-          <button className="nav-item"><Icon name="chart"/><span>Performance</span></button>
           <button className={`nav-item ${activeView === "subscription" ? "active" : ""}`} aria-current={activeView === "subscription" ? "page" : undefined} onClick={() => setActiveView("subscription")}><Icon name="wallet"/><span>Subscription</span></button>
         </nav>
         <div className="sidebar-bottom">
@@ -1086,8 +1275,52 @@ export default function Home() {
           <div className="search"><Icon name="search" size={18}/><input aria-label="Search predictions" placeholder="Search predictions..."/><kbd>⌘ K</kbd></div>
           <div className="top-actions">
             <ThemeToggle darkMode={darkMode} onToggle={toggleTheme} />
-            <button className="icon-button" aria-label="Notifications"><Icon name="bell"/><span className="notification-dot"/></button>
-            <button className="profile-button" onClick={()=>void signOut()} aria-label={`Sign out ${userEmail}`}><span>{userEmail.slice(0,2).toUpperCase()}</span><Icon name="chevron" size={16}/></button>
+            <div className="notification-wrap">
+              <button
+                className="icon-button"
+                type="button"
+                aria-label={notificationButtonLabel}
+                aria-haspopup="dialog"
+                aria-expanded={notificationsOpen}
+                onClick={() => setNotificationsOpen(open => !open)}
+              >
+                <Icon name="bell"/>
+                {expiringSubscriptions.length > 0 && <span className="notification-dot" aria-hidden="true"/>}
+              </button>
+              {notificationsOpen && (
+                <div className="notification-panel" role="dialog" aria-label="Subscription notifications">
+                  <div className="notification-panel-heading">
+                    <h2>Notifications</h2>
+                    <button className="notification-close" type="button" aria-label="Close notifications" onClick={() => setNotificationsOpen(false)}>×</button>
+                  </div>
+                  {subscriptionsLoading ? (
+                    <p className="notification-empty" role="status">Loading subscription status…</p>
+                  ) : subscriptionsError ? (
+                    <p className="notification-empty" role="alert">{subscriptionsError}</p>
+                  ) : expiringSubscriptions.length > 0 ? (
+                    <div className="notification-list">
+                      {expiringSubscriptions.map(subscription => (
+                        <button
+                          className="notification-item"
+                          type="button"
+                          key={subscription.id}
+                          onClick={() => {
+                            setActiveView("subscription");
+                            setNotificationsOpen(false);
+                          }}
+                        >
+                          <strong>{subscription.sport} subscription expires in {subscription.daysRemaining} {subscription.daysRemaining === 1 ? "day" : "days"}</strong>
+                          <span>Expires {new Date(subscription.expiresAt).toLocaleDateString()} · Manage subscription</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="notification-empty">No subscriptions expire within the next 5 days.</p>
+                  )}
+                </div>
+              )}
+            </div>
+            <button className="sign-out-button" type="button" onClick={() => void signOut()}>Sign out</button>
           </div>
         </header>
 
@@ -1186,8 +1419,8 @@ export default function Home() {
           </section>
 
           <section className="stats-grid">
-            <article className="stat-card"><div className="stat-heading"><span>Winning rate</span><div className="trend">+4.8%</div></div><strong>86.5%</strong><div className="progress"><span style={{width:"86.5%"}}/></div><p>Last 30 predictions</p></article>
-            <article className="stat-card"><div className="stat-heading"><span>Profit this month</span><div className="trend">+12.2%</div></div><strong>+₦85,878,869</strong><p>Across all markets</p></article>
+            <article className="stat-card"><div className="stat-heading"><span>{sport} winning rate</span><div className={`trend ${activeWinningRate.dailyChange < 0 ? "trend-down" : ""}`} title="Change vs. previous day">{activeWinningRate.dailyChange > 0 ? "+" : ""}{activeWinningRate.dailyChange.toFixed(1)}%</div></div><strong>{activeWinningRate.rate.toFixed(1)}%</strong><div className="progress"><span style={{width:`${activeWinningRate.rate}%`}}/></div><p>Illustrative rate · Updates daily at 7:00 a.m. Nigeria time</p></article>
+            <article className="stat-card"><div className="stat-heading"><span>{sport} profit this month</span><div className={`trend ${activeProfit.monthOverMonthChange !== null && activeProfit.monthOverMonthChange < 0 ? "trend-down" : ""}`} title="Change vs. last month">{activeProfit.monthOverMonthChange === null ? "—" : `${activeProfit.monthOverMonthChange > 0 ? "+" : ""}${activeProfit.monthOverMonthChange.toFixed(1)}%`}</div></div><strong>{activeProfitLabel}</strong><p>Illustrative · Across all platform · Compared with last month</p></article>
             <article className="stat-card access-card"><div className="stat-heading"><span>{sport} access</span><span className={activeSubscription?"active-status":"locked-status"}>{activeSubscription?"Active":"Locked"}</span></div><strong>{activeSubscription?new Date(activeSubscription.expires_at).toLocaleDateString():"No active plan"}</strong><p>{activeSubscription?`Expires after your 30-day access period`:`${sport==="NBA"?"₦10,000":"₦50,000"} for 30 days`}</p></article>
           </section>
           {paymentMessage && <p className="form-message dashboard-message" role="status">{paymentMessage}</p>}
@@ -1312,18 +1545,80 @@ export default function Home() {
 
             <aside className="right-column">
               <article className="panel performance-panel">
-                <div className="panel-heading"><h2>Performance</h2><select aria-label="Performance period" value={period} onChange={e=>setPeriod(e.target.value)}><option>30 days</option><option>7 days</option><option>90 days</option></select></div>
-                <div className="chart">
-                  <div className="chart-labels"><span>100%</span><span>75%</span><span>50%</span><span>25%</span></div>
-                  <svg viewBox="0 0 360 170" preserveAspectRatio="none">
-                    <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6c5ce7" stopOpacity=".28"/><stop offset="100%" stopColor="#6c5ce7" stopOpacity="0"/></linearGradient></defs>
-                    <path className="grid-line" d="M0 28H360M0 70H360M0 112H360M0 154H360"/>
-                    <path className="area" d="M0 132 C30 118 48 126 72 108 S115 94 135 102 S175 88 198 94 S238 68 260 78 S300 48 360 38 L360 170 L0 170Z"/>
-                    <path className="chart-line" d="M0 132 C30 118 48 126 72 108 S115 94 135 102 S175 88 198 94 S238 68 260 78 S300 48 360 38"/>
-                    <circle cx="360" cy="38" r="5"/>
-                  </svg>
-                  <div className="chart-dates"><span>Oct 22</span><span>Oct 29</span><span>Nov 5</span><span>Nov 12</span><span>Nov 21</span></div>
+                <div className="panel-heading">
+                  <div><p className="eyebrow">COMPLETED GAMES</p><h2>Performance</h2></div>
+                  <select
+                    aria-label="Performance period"
+                    value={performancePeriod}
+                    onChange={event => {
+                      if (isPerformancePeriod(event.target.value)) setPerformancePeriod(event.target.value);
+                    }}
+                  >
+                    <option value="7">7 days</option>
+                    <option value="30">30 days</option>
+                    <option value="90">90 days</option>
+                  </select>
                 </div>
+                {performanceLoading ? (
+                  <p className="performance-message" role="status">Loading completed game counts…</p>
+                ) : performanceError ? (
+                  <p className="performance-message performance-error" role="alert">{performanceError}</p>
+                ) : performanceDays.length === 0 ? (
+                  <p className="performance-message" role="status">No game counts are available for this period.</p>
+                ) : (
+                  <>
+                    <div className="performance-legend">
+                      <span><i className="performance-key performance-key-nba" />NBA <strong>{performanceTotals.nba}</strong></span>
+                      <span><i className="performance-key performance-key-premier-league" />Premier League <strong>{performanceTotals.premierLeague}</strong></span>
+                    </div>
+                    <div className="performance-chart">
+                      <svg
+                        viewBox="0 0 360 160"
+                        role="img"
+                        aria-label={`Completed NBA and Premier League games per day for the last ${performancePeriod} days`}
+                      >
+                        {[performanceMaximum, performanceMaximum / 2, 0].map((tick, index) => {
+                          const y = 12 + index * 65;
+                          return (
+                            <g className="performance-grid" key={`${tick}-${index}`}>
+                              <line x1="32" y1={y} x2="358" y2={y} />
+                              <text x="1" y={y + 3}>{tick}</text>
+                            </g>
+                          );
+                        })}
+                        <polyline
+                          className="performance-line performance-line-nba"
+                          points={getPerformanceLinePoints(performanceDays, "nba", performanceMaximum)}
+                        />
+                        <polyline
+                          className="performance-line performance-line-premier-league"
+                          points={getPerformanceLinePoints(performanceDays, "premierLeague", performanceMaximum)}
+                        />
+                        {performanceDays.map((day, index) => {
+                          const x = 34 + (performanceDays.length > 1 ? index / (performanceDays.length - 1) * 320 : 160);
+                          const nbaY = 142 - day.nba / performanceMaximum * 130;
+                          const premierLeagueY = 142 - day.premierLeague / performanceMaximum * 130;
+                          const dateLabel = formatPerformanceDate(day.date);
+                          return (
+                            <g key={day.date}>
+                              <circle className="performance-dot performance-dot-nba" cx={x} cy={nbaY} r="3">
+                                <title>{`${dateLabel}: ${day.nba} NBA games`}</title>
+                              </circle>
+                              <circle className="performance-dot performance-dot-premier-league" cx={x} cy={premierLeagueY} r="3">
+                                <title>{`${dateLabel}: ${day.premierLeague} Premier League games`}</title>
+                              </circle>
+                            </g>
+                          );
+                        })}
+                      </svg>
+                      <div className="performance-dates">
+                        {performanceDateIndexes.map(index => (
+                          <span key={performanceDays[index].date}>{formatPerformanceDate(performanceDays[index].date)}</span>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </article>
               <article className="panel plan-panel"><div><p className="eyebrow">CURRENT PLAN</p><h2>{sport} Premium</h2></div><div className="plan-price">{sport==="NBA"?"₦10,000":"₦50,000"}<span>/30 days</span></div><button className="secondary-button" onClick={() => setActiveView("subscription")}>Manage subscription</button></article>
             </aside>

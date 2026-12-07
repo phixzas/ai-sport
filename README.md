@@ -14,6 +14,10 @@ The site stores accounts, subscriptions, and generated prediction results in Mon
 
 NBA access is ₦10,000 for 30 days; Football access is ₦50,000 for 30 days. This implementation does not send account-confirmation emails.
 
+The dashboard shows separate illustrative winning rates and monthly profits for Football and NBA. Winning rates randomly select a daily move of 5, 10, 25, 30, or 50 percentage points, capped between 57.8% and 96.7%; profits randomly increase or decrease by ₦1,000,000 or ₦10,000,000. Both update at 7:00 a.m. Nigeria time. Winning-rate changes compare with the previous day, while profit percentages compare with the previous month.
+
+The Performance chart counts completed NBA and English Premier League games by date from ESPN scoreboards. It supports 7-, 30-, and 90-day ranges and refreshes current-day counts every five minutes.
+
 Football subscribers see in-progress matches whose kickoff was within the last three hours and scheduled fixtures in the next 24 hours, with predictions from the Football model. The website requests this schedule from the Football API's `/api/fixtures` endpoint. NBA subscribers see games in the model's next-24-hour schedule, enter a bookmaker total for each matchup, and can request predictions for all displayed games.
 
 Sign-up collects full name, phone, country, region, city, and street address; gender and date of birth are optional. The Predictions tab shows saved NBA and Football predictions from the past seven days, after which records are automatically deleted.
