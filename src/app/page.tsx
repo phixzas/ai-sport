@@ -1230,13 +1230,13 @@ export default function Home() {
   const notificationButtonLabel = expiringSubscriptions.length > 0
     ? `Notifications, ${expiringSubscriptions.length} subscription expiring soon`
     : "Notifications";
-  const performanceTotals = performanceDays.reduce(
-    (totals, day) => ({ nba: totals.nba + day.nba, premierLeague: totals.premierLeague + day.premierLeague }),
-    { nba: 0, premierLeague: 0 },
-  );
+  const performanceSeries = sport === "NBA" ? "nba" : "premierLeague";
+  const performanceSeriesLabel = sport === "NBA" ? "NBA" : "Premier League";
+  const performanceSeriesClass = sport === "NBA" ? "nba" : "premier-league";
+  const performanceTotal = performanceDays.reduce((total, day) => total + day[performanceSeries], 0);
   const performanceMaximum = Math.max(
     4,
-    Math.ceil(Math.max(0, ...performanceDays.map(day => Math.max(day.nba, day.premierLeague))) / 2) * 2,
+    Math.ceil(Math.max(0, ...performanceDays.map(day => day[performanceSeries])) / 2) * 2,
   );
   const performanceDateIndexes = getPerformanceDateIndexes(performanceDays.length);
   const managedSubscriptions = ["Football", "NBA"].map(subscriptionSport => ({
@@ -1282,12 +1282,17 @@ export default function Home() {
                 aria-label={notificationButtonLabel}
                 aria-haspopup="dialog"
                 aria-expanded={notificationsOpen}
-                onClick={() => setNotificationsOpen(open => !open)}
+                onClick={() => {
+                  if (notificationsOpen) setNotificationsOpen(false);
+                  else if (subscriptionsLoading || subscriptionsError || expiringSubscriptions.length > 0) {
+                    setNotificationsOpen(true);
+                  }
+                }}
               >
                 <Icon name="bell"/>
                 {expiringSubscriptions.length > 0 && <span className="notification-dot" aria-hidden="true"/>}
               </button>
-              {notificationsOpen && (
+              {notificationsOpen && (subscriptionsLoading || subscriptionsError || expiringSubscriptions.length > 0) && (
                 <div className="notification-panel" role="dialog" aria-label="Subscription notifications">
                   <div className="notification-panel-heading">
                     <h2>Notifications</h2>
@@ -1314,9 +1319,7 @@ export default function Home() {
                         </button>
                       ))}
                     </div>
-                  ) : (
-                    <p className="notification-empty">No subscriptions expire within the next 5 days.</p>
-                  )}
+                  ) : null}
                 </div>
               )}
             </div>
@@ -1419,7 +1422,7 @@ export default function Home() {
           </section>
 
           <section className="stats-grid">
-            <article className="stat-card"><div className="stat-heading"><span>{sport} winning rate</span><div className={`trend ${activeWinningRate.dailyChange < 0 ? "trend-down" : ""}`} title="Change vs. previous day">{activeWinningRate.dailyChange > 0 ? "+" : ""}{activeWinningRate.dailyChange.toFixed(1)}%</div></div><strong>{activeWinningRate.rate.toFixed(1)}%</strong><div className="progress"><span style={{width:`${activeWinningRate.rate}%`}}/></div><p>Illustrative rate · Updates daily at 7:00 a.m. Nigeria time</p></article>
+            <article className="stat-card"><div className="stat-heading"><span>{sport} winning rate</span><div className={`trend ${activeWinningRate.dailyChange < 0 ? "trend-down" : ""}`} title="Change vs. previous day">{activeWinningRate.dailyChange > 0 ? "+" : ""}{activeWinningRate.dailyChange.toFixed(1)}%</div></div><strong>{activeWinningRate.rate.toFixed(1)}%</strong><div className="progress"><span style={{width:`${activeWinningRate.rate}%`}}/></div><p>Illustrative rate</p></article>
             <article className="stat-card"><div className="stat-heading"><span>{sport} profit this month</span><div className={`trend ${activeProfit.monthOverMonthChange !== null && activeProfit.monthOverMonthChange < 0 ? "trend-down" : ""}`} title="Change vs. last month">{activeProfit.monthOverMonthChange === null ? "—" : `${activeProfit.monthOverMonthChange > 0 ? "+" : ""}${activeProfit.monthOverMonthChange.toFixed(1)}%`}</div></div><strong>{activeProfitLabel}</strong><p>Illustrative · Across all platform · Compared with last month</p></article>
             <article className="stat-card access-card"><div className="stat-heading"><span>{sport} access</span><span className={activeSubscription?"active-status":"locked-status"}>{activeSubscription?"Active":"Locked"}</span></div><strong>{activeSubscription?new Date(activeSubscription.expires_at).toLocaleDateString():"No active plan"}</strong><p>{activeSubscription?`Expires after your 30-day access period`:`${sport==="NBA"?"₦10,000":"₦50,000"} for 30 days`}</p></article>
           </section>
@@ -1568,14 +1571,13 @@ export default function Home() {
                 ) : (
                   <>
                     <div className="performance-legend">
-                      <span><i className="performance-key performance-key-nba" />NBA <strong>{performanceTotals.nba}</strong></span>
-                      <span><i className="performance-key performance-key-premier-league" />Premier League <strong>{performanceTotals.premierLeague}</strong></span>
+                      <span><i className={`performance-key performance-key-${performanceSeriesClass}`} />{performanceSeriesLabel} <strong>{performanceTotal}</strong></span>
                     </div>
                     <div className="performance-chart">
                       <svg
                         viewBox="0 0 360 160"
                         role="img"
-                        aria-label={`Completed NBA and Premier League games per day for the last ${performancePeriod} days`}
+                        aria-label={`Completed ${performanceSeriesLabel} games per day for the last ${performancePeriod} days`}
                       >
                         {[performanceMaximum, performanceMaximum / 2, 0].map((tick, index) => {
                           const y = 12 + index * 65;
@@ -1587,27 +1589,23 @@ export default function Home() {
                           );
                         })}
                         <polyline
-                          className="performance-line performance-line-nba"
-                          points={getPerformanceLinePoints(performanceDays, "nba", performanceMaximum)}
-                        />
-                        <polyline
-                          className="performance-line performance-line-premier-league"
-                          points={getPerformanceLinePoints(performanceDays, "premierLeague", performanceMaximum)}
+                          className={`performance-line performance-line-${performanceSeriesClass}`}
+                          points={getPerformanceLinePoints(performanceDays, performanceSeries, performanceMaximum)}
                         />
                         {performanceDays.map((day, index) => {
                           const x = 34 + (performanceDays.length > 1 ? index / (performanceDays.length - 1) * 320 : 160);
-                          const nbaY = 142 - day.nba / performanceMaximum * 130;
-                          const premierLeagueY = 142 - day.premierLeague / performanceMaximum * 130;
+                          const y = 142 - day[performanceSeries] / performanceMaximum * 130;
                           const dateLabel = formatPerformanceDate(day.date);
                           return (
-                            <g key={day.date}>
-                              <circle className="performance-dot performance-dot-nba" cx={x} cy={nbaY} r="3">
-                                <title>{`${dateLabel}: ${day.nba} NBA games`}</title>
-                              </circle>
-                              <circle className="performance-dot performance-dot-premier-league" cx={x} cy={premierLeagueY} r="3">
-                                <title>{`${dateLabel}: ${day.premierLeague} Premier League games`}</title>
-                              </circle>
-                            </g>
+                            <circle
+                              className={`performance-dot performance-dot-${performanceSeriesClass}`}
+                              cx={x}
+                              cy={y}
+                              r="3"
+                              key={day.date}
+                            >
+                              <title>{`${dateLabel}: ${day[performanceSeries]} ${performanceSeriesLabel} games`}</title>
+                            </circle>
                           );
                         })}
                       </svg>
