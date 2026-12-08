@@ -719,6 +719,7 @@ export default function Home() {
           setAccessToken(null);
           setUserEmail(null);
           setSubscriptions([]);
+          setAccountProfile(null);
           setSubscriptionsError("Your sign-in expired. Please sign in again.");
           setError("Your sign-in expired. Please sign in again.");
         } else if (!response.ok || !data.email || !data.subscriptions) {
@@ -746,13 +747,12 @@ export default function Home() {
   }, [accessToken,refreshKey]);
 
   useEffect(() => {
-    if (!accessToken || activeView !== "account") return;
+    if (!accessToken) return;
     let cancelled = false;
     void Promise.resolve().then(async () => {
       if (cancelled) return;
       setAccountLoading(true);
       setAccountError("");
-      setAccountProfile(null);
       try {
         const response = await fetch("/api/auth/profile", {
           headers: { Authorization: `Bearer ${accessToken}` },
@@ -765,6 +765,7 @@ export default function Home() {
           setAccessToken(null);
           setUserEmail(null);
           setSubscriptions([]);
+          setAccountProfile(null);
           setAccountError("Your sign-in expired. Please sign in again.");
           setError("Your sign-in expired. Please sign in again.");
           return;
@@ -785,7 +786,7 @@ export default function Home() {
       }
     });
     return () => { cancelled = true; };
-  }, [accessToken,activeView,accountRefresh]);
+  }, [accessToken,accountRefresh]);
 
   useEffect(() => {
     if (!accessToken || activeView !== "predictions") return;
@@ -1243,6 +1244,13 @@ export default function Home() {
     sport: subscriptionSport,
     subscription: subscriptions.find(item => item.sport === subscriptionSport),
   }));
+  const sidebarDisplayName = accountProfile?.fullName?.trim() || userEmail?.split("@")[0] || "Member";
+  const sidebarInitials = sidebarDisplayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(namePart => namePart.charAt(0))
+    .join("")
+    .toUpperCase();
   const accountFields = accountProfile ? [
     { label: "Full name", value: accountProfile.fullName },
     { label: "Email address", value: accountProfile.email },
@@ -1266,7 +1274,7 @@ export default function Home() {
         </nav>
         <div className="sidebar-bottom">
           <button className={`nav-item ${activeView === "account" ? "active" : ""}`} aria-current={activeView === "account" ? "page" : undefined} onClick={() => setActiveView("account")}><Icon name="user"/><span>Account</span></button>
-          <div className="profile"><div className="avatar">AK</div><div><strong>Ade Kunle</strong><span>Premium member</span></div></div>
+          <div className="profile"><div className="avatar">{sidebarInitials}</div><div><strong>{sidebarDisplayName}</strong><span>Premium member</span></div></div>
         </div>
       </aside>
 
